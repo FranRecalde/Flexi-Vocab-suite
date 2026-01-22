@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FlexiVocab Suite</title>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    
+    <!-- Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- PPTX Gen -->
+    <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+    
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        
+        /* Print Styles */
+        @media print {
+            .no-print { display: none !important; }
+            .print-only { display: block !important; }
+            body { background: white; color: black; }
+            .shadow-sm, .shadow-md, .shadow-lg { box-shadow: none !important; }
+            .border { border: 1px solid #000 !important; }
+            /* Hide the shared input on print */
+            #shared-input-panel { display: none !important; }
+            #tool-panel { width: 100% !important; grid-column: span 12 !important; }
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        .fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen">
+
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useRef, useCallback } = React;
+
+        // --- ICONS ---
+        const Icons = {
+            Grid: () => <i className="fa-solid fa-table-cells text-xl"></i>,
+            Crossword: () => <i className="fa-solid fa-border-all text-xl"></i>,
+            Search: () => <i className="fa-solid fa-magnifying-glass text-xl"></i>,
+            Download: () => <i className="fa-solid fa-download"></i>,
+            Print: () => <i className="fa-solid fa-print"></i>,
+            Back: () => <i className="fa-solid fa-arrow-left"></i>,
+            Refresh: () => <i className="fa-solid fa-rotate-right"></i>,
+            Check: () => <i className="fa-solid fa-check"></i>,
+            Settings: () => <i className="fa-solid fa-sliders"></i>,
+            Trash: () => <i className="fa-solid fa-trash-can"></i>,
+            Copy: () => <i className="fa-regular fa-copy"></i>,
+            List: () => <i className="fa-solid fa-list"></i>,
+            Info: () => <i className="fa-solid fa-circle-info"></i>
+        };
+
+        // --- HELPER LOGIC ---
+
+        const transformText = (text, mode) => {
+            if (!text) return "";
+            switch (mode) {
+                case 'VOWELS': return text.replace(/[aeiouáéíóúAEIOUÁÉÍÓÚ]/g, '_');
+                case 'INITIALS': return text.split(' ').map(w => w ? w[0] + '_'.repeat(w.length - 1) : "").join(' ');
+                default: return text;
+            }
+        };
+
+        // --- SMART EMOJI HELPER ---
+        const getEmoji = (text) => {
+            if (!text) return "";
+            const lower = text.toLowerCase();
+            
+            const map = {
+                // Actions (Verbs)
+                "run": "🏃", "walk": "🚶", "jump": "🦘", "eat": "🍽️", "drink": "🥤", "sleep": "😴", 
+                "read": "📖", "write": "✍️", "listen": "👂", "speak": "🗣️", "play": "🎮", "swim": "🏊", 
+                "fly": "✈️", "cook": "🍳", "dance": "💃", "sing": "🎤", "study": "📚", "work": "💼", 
+                "travel": "🧳", "drive": "🚗",
+                
+                // School
+                "school": "🏫", "book": "📘", "pen": "🖊️", "pencil": "✏️", "teacher": "👨‍🏫", 
+                "student": "👩‍🎓", "desk": "🪑", "class": "👩‍🏫", "board": "📋", "computer": "💻", 
+                "paper": "📄", "scissors": "✂️", "glue": "🧴", "ruler": "📏", "bag": "🎒",
+
+                // Animals
+                "cat": "🐱", "dog": "🐶", "bird": "🐦", "fish": "🐟", "horse": "🐴", "pig": "🐷", 
+                "cow": "🐮", "chicken": "🐔", "lion": "🦁", "tiger": "🐯", "mouse": "🐭", 
+                "rabbit": "🐰", "bear": "🐻", "elephant": "🐘", "monkey": "🐒", "snake": "🐍", "spider": "🕷️",
+
+                // Food & Drink
+                "apple": "🍎", "banana": "🍌", "bread": "🍞", "water": "💧", "milk": "🥛", 
+                "coffee": "☕", "pizza": "🍕", "cake": "🍰", "fruit": "🍇", "cheese": "🧀", 
+                "meat": "🥩", "egg": "🥚", "sandwich": "🥪", "rice": "🍚", "potato": "🥔", 
+                "carrot": "🥕", "juice": "🧃", "tea": "🍵", "chocolate": "🍫", "ice cream": "🍦",
+
+                // Clothing
+                "shirt": "👕", "pants": "👖", "dress": "👗", "shoe": "👞", "hat": "🧢", 
+                "coat": "🧥", "socks": "🧦", "glasses": "👓", "bag": "👜", "watch": "⌚",
+
+                // Body
+                "head": "🗣️", "hand": "✋", "foot": "🦶", "eye": "👁️", "ear": "👂", 
+                "nose": "👃", "mouth": "👄", "hair": "💇", "leg": "🦵", "arm": "💪",
+
+                // Transport
+                "car": "🚗", "bus": "🚌", "train": "🚂", "bike": "🚲", "plane": "✈️", 
+                "boat": "⛵", "truck": "🚚", "taxi": "🚕",
+
+                // Nature/Weather
+                "sun": "☀️", "moon": "🌙", "tree": "🌳", "flower": "🌸", "rain": "🌧️", 
+                "snow": "❄️", "beach": "🏖️", "river": "🌊", "mountain": "⛰️", "star": "⭐", 
+                "fire": "🔥", "cloud": "☁️", "wind": "💨", "hot": "🥵", "cold": "🥶",
+
+                // People/Jobs
+                "friend": "🤝", "family": "👨‍👩‍👧", "brother": "👦", "sister": "👧", "mother": "👩", 
+                "father": "👨", "doctor": "👨‍⚕️", "nurse": "👩‍⚕️", "police": "👮", "artist": "🎨", 
+                "soldier": "🪖", "king": "👑", "queen": "👸",
+
+                // Home/Furniture
+                "house": "🏠", "home": "🏡", "room": "🚪", "bed": "🛏️", "chair": "🪑", 
+                "table": "🍽️", "tv": "📺", "door": "🚪", "window": "🪟", "kitchen": "🍳", "bathroom": "🛁",
+
+                // Colors
+                "red": "🔴", "blue": "🔵", "green": "🟢", "yellow": "🟡", "black": "⚫", 
+                "white": "⚪", "orange": "🟠", "purple": "🟣", "pink": "🌸", "brown": "🟤",
+
+                // Sports/Hobbies
+                "football": "⚽", "tennis": "🎾", "basketball": "🏀", "music": "🎵", 
+                "guitar": "🎸", "game": "🎲", "art": "🎨",
+
+                // Emotions/Adjectives
+                "happy": "😄", "sad": "😢", "angry": "😠", "tired": "😴", "big": "🐘", 
+                "small": "🐜", "fast": "🚀", "slow": "🐌", "good": "👍", "bad": "👎", "love": "❤️"
+            };
+
+            for (const [key, emoji] of Object.entries(map)) {
+                if (lower.includes(key)) return " " + emoji;
+            }
+            return "";
+        };
+
+        const parseInput = (text) => {
+            return text.split('\n')
+                .filter(line => line.trim() !== '')
+                .map((line, id) => {
+                    const parts = line.split('==');
+                    return {
+                        id: id + 1,
+                        term: parts[0] ? parts[0].trim() : '', // Left: Target Language
+                        def: parts[1] ? parts[1].trim() : '', // Right: English Definition
+                        cleanTerm: parts[0] ? parts[0].trim().toUpperCase().replace(/[^A-Z]/g, '') : ''
+                    };
+                })
+                .filter(item => item.cleanTerm.length > 1);
+        };
+
+        const copyToClipboard = (text) => {
+            const textArea = document.createElement("textarea");
+            textArea.value = text;
+            document.body.appendChild(textArea);
+            textArea.select();
+            try {
+                document.execCommand('copy');
+            } catch (err) {
+                console.error('Unable to copy', err);
+            }
+            document.body.removeChild(textArea);
+        };
+
+        // --- COMPONENTS ---
+
+        // 1. LANDING PAGE
+        const LandingScreen = ({ onStart }) => (
+            <div className="flex flex-col min-h-screen bg-slate-50">
+                <div className="flex-grow flex flex-col items-center justify-center px-6 py-20 text-center relative overflow-hidden bg-gradient-to-b from-indigo-50 to-white">
+                    <div className="relative z-10 max-w-4xl mx-auto animate-fade-in">
+                        <div className="mb-8 flex justify-center">
+                            <div className="bg-indigo-600 text-white w-20 h-20 rounded-2xl flex items-center justify-center font-black text-4xl shadow-xl transform -rotate-3 hover:rotate-0 transition-transform duration-300">
+                                F
+                            </div>
+                        </div>
+                        <h1 className="text-5xl md:text-6xl font-extrabold tracking-tight text-slate-900 mb-6">
+                            FlexiVocab <span className="text-indigo-600">Suite</span>
+                        </h1>
+                        <p className="text-xl md:text-2xl text-slate-500 max-w-2xl mx-auto font-light leading-relaxed mb-12">
+                            The all-in-one teacher's toolkit. Generate Vocab Grids, Crosswords, and Word Searches from a single list.
+                        </p>
+                        
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-16 text-left">
+                            {[
+                                { title: "Vocab Grids", desc: "Perfect scaffolding with missing vowels or initials.", icon: <Icons.Grid /> },
+                                { title: "Crosswords", desc: "Native PPTX puzzles for worksheets.", icon: <Icons.Crossword /> },
+                                { title: "Word Search", desc: "Translation challenge word finding activities.", icon: <Icons.Search /> }
+                            ].map((feat, i) => (
+                                <div key={i} className="bg-white p-6 rounded-xl shadow-md border border-slate-100 hover:-translate-y-1 transition-transform">
+                                    <div className="text-indigo-600 mb-3">{feat.icon}</div>
+                                    <h3 className="font-bold text-lg mb-1">{feat.title}</h3>
+                                    <p className="text-sm text-slate-500">{feat.desc}</p>
+                                </div>
+                            ))}
+                        </div>
+
+                        <button onClick={onStart} className="px-8 py-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-lg rounded-xl shadow-lg hover:shadow-indigo-500/30 transition-all transform hover:-translate-y-1 flex items-center gap-3 mx-auto">
+                            <Icons.Download /> Launch Suite
+                        </button>
+                    </div>
+                </div>
+            </div>
+        );
+
+        // 2. DASHBOARD (Menu)
+        const Dashboard = ({ onSelect, globalDataCount }) => (
+            <div className="max-w-4xl mx-auto p-6 animate-fade-in">
+                <h2 className="text-2xl font-bold text-slate-800 mb-6 text-center">What would you like to build?</h2>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <button onClick={() => onSelect('GRID')} className="bg-white p-8 rounded-2xl shadow-sm border border-slate-200 hover:border-indigo-500 hover:shadow-md transition-all group text-center">
+                        <div className="w-16 h-16 bg-indigo-50 text-indigo-600 rounded-full flex items-center justify-center mx-auto mb-4 text-2xl group-hover:scale-110 transition-transform">
+                            <Icons.Grid />
+                        </div>
+                        <h3 className="font-bold text-xl text-slate-800">Vocab Grid</h3>
+                        <p className="text-slate-500 text-sm mt-2">Scaffolded lists & PPT export</p>
+                    </button>
+
+                    <button onClick={() => onSelect('CROSSWORD')} className="bg-white p-8 rounded-2xl shadow-sm border border-slate-200 hover:border-indigo-500 hover:shadow-md transition-all group text-center">
+                        <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4 text-2xl group-hover:scale-110 transition-transform">
+                            <Icons.Crossword />
+                        </div>
+                        <h3 className="font-bold text-xl text-slate-800">Crossword</h3>
+                        <p className="text-slate-500 text-sm mt-2">Worksheet generator</p>
+                    </button>
+
+                    <button onClick={() => onSelect('SEARCH')} className="bg-white p-8 rounded-2xl shadow-sm border border-slate-200 hover:border-indigo-500 hover:shadow-md transition-all group text-center">
+                        <div className="w-16 h-16 bg-amber-50 text-amber-600 rounded-full flex items-center justify-center mx-auto mb-4 text-2xl group-hover:scale-110 transition-transform">
+                            <Icons.Search />
+                        </div>
+                        <h3 className="font-bold text-xl text-slate-800">Word Search</h3>
+                        <p className="text-slate-500 text-sm mt-2">Hide words in a grid</p>
+                    </button>
+                </div>
+                
+                <div className="mt-8 text-center">
+                    <span className="inline-flex items-center gap-2 px-4 py-2 bg-slate-100 text-slate-600 rounded-full text-sm font-medium">
+                        <Icons.Check /> {globalDataCount} terms loaded in memory
+                    </span>
+                </div>
+            </div>
+        );
+
+        // 3. TOOL: VOCAB GRID
+        const VocabGridTool = ({ data, settings, setSettings }) => {
+            const [viewMode, setViewMode] = useState('GRID');
+
+            const handleCopy = () => {
+                const text = data.map(d => `${d.term} - ${d.def}`).join('\n');
+                copyToClipboard(text);
+                alert("List copied to clipboard!");
+            };
+
+            const exportPPT = () => {
+                try {
+                    const limit = settings.gridSize === 'AUTO' ? 60 : parseInt(settings.gridSize);
+                    const activeData = data.slice(0, limit);
+                    
+                    const isDoubleDensity = settings.gridSize === 'AUTO' && activeData.length > 12;
+
+                    const pptx = new PptxGenJS();
+                    
+                    if (isDoubleDensity) {
+                        pptx.defineLayout({ name:'A4_PORTRAIT', width:8.27, height:11.69 });
+                        pptx.layout = 'A4_PORTRAIT'; 
+                    } else {
+                        pptx.layout = 'LAYOUT_4x3';
+                    }
+
+                    // --- Styling Configuration ---
+                    const headerOpts = {
+                        fill: "18181b", // Black/Dark Zinc
+                        color: "FFFFFF",
+                        bold: true,
+                        align: "center",
+                        fontFace: "Aptos",
+                        border: { pt: 0.5, color: "E4E4E7" }
+                    };
+
+                    const getRowFill = (idx) => (idx % 2 === 0 ? "FFFFFF" : "F4F4F5"); // Zebra: White / Very Light Grey
+
+                    // --- Helper: Create Standard Rows ---
+                    const createRows = (items, useTransforms) => {
+                        const rows = [[
+                            { text: "No.", options: headerOpts },
+                            { text: "Target Language", options: headerOpts },
+                            { text: "English", options: headerOpts }
+                        ]];
+
+                        items.forEach((item, idx) => {
+                            const fill = getRowFill(idx);
+                            const border = { pt: 0.5, color: "E4E4E7" };
+                            const textOpts = { color: "333333", valign: "middle", fontFace: "Aptos", border, fill };
+
+                            rows.push([
+                                { text: item.id.toString(), options: { ...textOpts, align: "center" } },
+                                { text: useTransforms ? transformText(item.term, settings.enMode) : item.term, options: { ...textOpts, align: "left" } },
+                                { text: useTransforms ? transformText(item.def, settings.esMode) : item.def, options: { ...textOpts, align: "left" } }
+                            ]);
+                        });
+                        return rows;
+                    };
+
+                    // --- Helper: Create Double Density Rows (A4) ---
+                    const createDoubleRows = (items, useTransforms) => {
+                        const half = Math.ceil(items.length / 2);
+                        const left = items.slice(0, half);
+                        const right = items.slice(half);
+
+                        const rows = [[
+                            { text: "No.", options: headerOpts },
+                            { text: "Target", options: headerOpts },
+                            { text: "English", options: headerOpts },
+                            { text: "No.", options: headerOpts },
+                            { text: "Target", options: headerOpts },
+                            { text: "English", options: headerOpts }
+                        ]];
+                        
+                        for(let i=0; i<half; i++) {
+                            const l = left[i];
+                            const r = right[i] || { id:'', term:'', def:'' };
+                            
+                            const fill = getRowFill(i);
+                            const border = { pt: 0.5, color: "E4E4E7" };
+                            const textOpts = { color: "333333", valign: "middle", fontFace: "Aptos", border, fill };
+
+                            rows.push([
+                                { text: l.id.toString(), options: { ...textOpts, align: "center" } },
+                                { text: useTransforms ? transformText(l.term, settings.enMode) : l.term, options: { ...textOpts, align: "left" } },
+                                { text: useTransforms ? transformText(l.def, settings.esMode) : l.def, options: { ...textOpts, align: "left" } },
+                                
+                                { text: r.id ? r.id.toString() : '', options: { ...textOpts, align: "center" } },
+                                { text: r.id ? (useTransforms ? transformText(r.term, settings.enMode) : r.term) : '', options: { ...textOpts, align: "left" } },
+                                { text: r.id ? (useTransforms ? transformText(r.def, settings.esMode) : r.def) : '', options: { ...textOpts, align: "left" } }
+                            ]);
+                        }
+                        return rows;
+                    };
+
+                    const title = settings.title || "Vocabulary List";
+
+                    // --- SLIDE 1: STUDENT COPY ---
+                    const slide1 = pptx.addSlide();
+                    slide1.addText(title, { x:0.5, y:0.3, w:'90%', fontSize:24, bold:true, color:'363636', fontFace:"Aptos" });
+                    slide1.addText("Student Worksheet", { x:0.5, y:0.7, fontSize:12, color:'888888', fontFace:"Aptos" });
+
+                    if (isDoubleDensity) {
+                         // A4 Portrait: Width ~8.27 inches (21cm)
+                         // Table width target: 19cm (approx 7.5 inches)
+                         // Centered X: (8.27 - 7.5) / 2 = 0.385 inches
+                         // Columns: 6 cols summing to 7.5
+                         // Col Widths: [0.5, 1.625, 1.625, 0.5, 1.625, 1.625] => Total 7.5
+                         slide1.addTable(createDoubleRows(activeData, true), { 
+                             x:0.38, 
+                             y:1.0, 
+                             w:7.5, 
+                             colW:[0.5, 1.625, 1.625, 0.5, 1.625, 1.625], 
+                             fontSize: 10,
+                             autoPage: true
+                         });
+                    } else {
+                        slide1.addTable(createRows(activeData, true), { 
+                            x:0.5, y:1.0, w:'90%', 
+                            colW:[0.8, 4.1, 4.1], 
+                            fontSize: 14 
+                        });
+                    }
+
+                    // --- SLIDE 2: ANSWER KEY ---
+                    const slide2 = pptx.addSlide();
+                    slide2.addText(title, { x:0.5, y:0.3, w:'90%', fontSize:24, bold:true, color:'363636', fontFace:"Aptos" });
+                    slide2.addText("Answer Key", { x:0.5, y:0.7, fontSize:12, color:'DC2626', fontFace:"Aptos" });
+
+                    if (isDoubleDensity) {
+                         slide2.addTable(createDoubleRows(activeData, false), { 
+                             x:0.38, 
+                             y:1.0, 
+                             w:7.5, 
+                             colW:[0.5, 1.625, 1.625, 0.5, 1.625, 1.625], 
+                             fontSize: 10,
+                             autoPage: true
+                         });
+                    } else {
+                        slide2.addTable(createRows(activeData, false), { 
+                            x:0.5, y:1.0, w:'90%', 
+                            colW:[0.8, 4.1, 4.1], 
+                            fontSize: 14
+                        });
+                    }
+
+                    pptx.writeFile({ fileName: `${title.replace(/ /g, '_')}_Grid.pptx` });
+
+                } catch (e) {
+                    alert("Error creating PowerPoint. Please check your data.");
+                    console.error(e);
+                }
+            };
+
+            return (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-full">
+                    {/* Controls Sidebar */}
+                    <div className="lg:col-span-3 space-y-4 no-print">
+                        <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                            <h3 className="text-xs font-bold uppercase text-slate-400 mb-3">Resource Settings</h3>
+                            <div className="space-y-4">
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-600 block mb-1">Resource Title</label>
+                                    <input 
+                                        type="text" 
+                                        value={settings.title || ""} 
+                                        onChange={(e) => setSettings({...settings, title: e.target.value})}
+                                        className="w-full p-2 border rounded text-sm focus:ring-2 focus:ring-indigo-500"
+                                        placeholder="e.g., Module 1 Vocab"
+                                    />
+                                </div>
+                                
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-600 block mb-1">Grid Size</label>
+                                    <div className="flex bg-slate-100 p-1 rounded-lg">
+                                        {['8', '12', 'AUTO'].map(opt => (
+                                            <button 
+                                                key={opt}
+                                                onClick={() => setSettings({...settings, gridSize: opt})}
+                                                className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-colors ${settings.gridSize === opt ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                                            >
+                                                {opt}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <p className="text-[10px] text-slate-400 mt-1">
+                                        {settings.gridSize === 'AUTO' 
+                                            ? "AUTO: Switches to A4 layout if >12 items." 
+                                            : `Limits list to first ${settings.gridSize} items.`}
+                                    </p>
+                                </div>
+
+                                <div className="border-t pt-3">
+                                    <label className="text-xs font-semibold text-slate-600">Left Column (Target)</label>
+                                    <select value={settings.enMode} onChange={e => setSettings({...settings, enMode: e.target.value})} className="w-full mt-1 p-2 border rounded text-sm focus:ring-2 focus:ring-indigo-500">
+                                        <option value="FULL">Full Text</option>
+                                        <option value="VOWELS">Missing Vowels</option>
+                                        <option value="INITIALS">Initials Only</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-600">Right Column (English)</label>
+                                    <select value={settings.esMode} onChange={e => setSettings({...settings, esMode: e.target.value})} className="w-full mt-1 p-2 border rounded text-sm focus:ring-2 focus:ring-indigo-500">
+                                        <option value="FULL">Full Text</option>
+                                        <option value="VOWELS">Missing Vowels</option>
+                                        <option value="INITIALS">Initials Only</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                             <button onClick={handleCopy} className="py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg font-bold flex justify-center items-center gap-2 text-sm">
+                                <Icons.Copy /> Copy List
+                            </button>
+                             <button onClick={() => window.print()} className="py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg font-bold flex justify-center items-center gap-2 text-sm">
+                                <Icons.Print /> Print
+                            </button>
+                        </div>
+                        
+                        <button onClick={exportPPT} className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold flex justify-center items-center gap-2 shadow-lg shadow-indigo-200">
+                            <Icons.Download /> Export PPT
+                        </button>
+                    </div>
+
+                    {/* Preview Panel */}
+                    <div className="lg:col-span-9 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col print:border-none print:shadow-none">
+                        <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50 no-print">
+                            <h3 className="font-bold text-slate-700">Preview: {settings.title || "Untitled"}</h3>
+                            <div className="flex gap-1 bg-white p-1 rounded border border-slate-200">
+                                <button onClick={() => setViewMode('GRID')} className={`p-1.5 rounded ${viewMode==='GRID'?'bg-indigo-100 text-indigo-700':'text-slate-400'}`}><Icons.Grid /></button>
+                                <button onClick={() => setViewMode('LIST')} className={`p-1.5 rounded ${viewMode==='LIST'?'bg-indigo-100 text-indigo-700':'text-slate-400'}`}><Icons.List /></button>
+                            </div>
+                        </div>
+                        <div className="flex-grow p-6 overflow-y-auto print:p-0 print:overflow-visible">
+                            {viewMode === 'GRID' ? (
+                                <table className="w-full text-left border-collapse border border-slate-300">
+                                    <thead>
+                                        <tr>
+                                            <th className="p-3 bg-indigo-600 text-white text-sm w-12 text-center print:bg-slate-800 print:text-black print:border-b-2">#</th>
+                                            <th className="p-3 bg-indigo-600 text-white text-sm w-1/2 print:bg-slate-800 print:text-black print:border-b-2">Target Language</th>
+                                            <th className="p-3 bg-indigo-600 text-white text-sm w-1/2 print:bg-slate-800 print:text-black print:border-b-2">English</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {data.slice(0, settings.gridSize === 'AUTO' ? 60 : parseInt(settings.gridSize)).map((row, i) => (
+                                            <tr key={i} className={`${i%2===0 ? 'bg-slate-50' : 'bg-white'} print:bg-white`}>
+                                                <td className="p-3 border text-center text-slate-400 text-xs print:text-black print:border-slate-400">{row.id}</td>
+                                                <td className="p-3 border text-slate-800 font-medium print:text-black print:border-slate-400">{transformText(row.term, settings.enMode)}</td>
+                                                <td className="p-3 border text-slate-600 print:text-black print:border-slate-400">{transformText(row.def, settings.esMode)}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            ) : (
+                                <div className="space-y-2">
+                                    {data.slice(0, settings.gridSize === 'AUTO' ? 60 : parseInt(settings.gridSize)).map(row => (
+                                        <div key={row.id} className="p-3 border rounded flex gap-4 items-center print:border-slate-400">
+                                            <span className="text-slate-400 font-mono text-xs">{row.id}.</span>
+                                            <span className="font-bold">{transformText(row.term, settings.enMode)}</span>
+                                            <span className="text-slate-500">→</span>
+                                            <span>{transformText(row.def, settings.esMode)}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // 4. TOOL: CROSSWORD (WORKSHEET GENERATOR)
+        const CrosswordTool = ({ data }) => {
+            const [grid, setGrid] = useState([]);
+            const [acrossClues, setAcrossClues] = useState([]);
+            const [downClues, setDownClues] = useState([]);
+            const [activeWordsCount, setActiveWordsCount] = useState(0);
+
+            // Limit input to 30 words for the generator
+            const MAX_WORDS = 20;
+            const GRID_SIZE = 20;
+
+            const generate = useCallback(() => {
+                if (!data || data.length === 0) return;
+
+                // 1. Slice and Prepare Data
+                const uniqueWordsMap = new Map();
+                data.slice(0, MAX_WORDS).forEach(d => {
+                    if (d.cleanTerm.length > 1 && !uniqueWordsMap.has(d.cleanTerm)) {
+                        uniqueWordsMap.set(d.cleanTerm, d);
+                    }
+                });
+
+                const words = Array.from(uniqueWordsMap.values()).map(d => ({ 
+                    term: d.cleanTerm, 
+                    clue: d.def,       
+                    id: d.id
+                })).sort((a,b) => b.term.length - a.term.length);
+
+                if (words.length === 0) return;
+                setActiveWordsCount(words.length);
+
+                // 2. Generation Logic (Backtracking)
+                const createGrid = () => Array(GRID_SIZE).fill(null).map(() => Array(GRID_SIZE).fill(null));
+                
+                const canPlace = (g, word, row, col, dir) => {
+                    const len = word.length;
+                    if (row < 0 || col < 0) return false;
+                    if (dir === 'H' && col + len > GRID_SIZE) return false;
+                    if (dir === 'V' && row + len > GRID_SIZE) return false;
+                    
+                     if (dir === 'H') {
+                        if (col > 0 && g[row][col-1] !== null) return false; 
+                        if (col + len < GRID_SIZE && g[row][col+len] !== null) return false; 
+                    } else {
+                        if (row > 0 && g[row-1][col] !== null) return false; 
+                        if (row + len < GRID_SIZE && g[row+len][col] !== null) return false; 
+                    }
+
+                    for (let i = 0; i < len; i++) {
+                        const r = dir === 'V' ? row + i : row;
+                        const c = dir === 'H' ? col + i : col;
+                        const cell = g[r][c];
+                        if (cell !== null && cell !== word[i]) return false;
+                         if (cell === null) {
+                            if (dir === 'H') {
+                                if ((r > 0 && g[r-1][c] !== null) || (r < GRID_SIZE-1 && g[r+1][c] !== null)) return false;
+                            } else {
+                                if ((c > 0 && g[r][c-1] !== null) || (c < GRID_SIZE-1 && g[r][c+1] !== null)) return false;
+                            }
+                        }
+                    }
+                    return true;
+                };
+
+                const place = (g, wordObj, row, col, dir) => {
+                    for (let i = 0; i < wordObj.term.length; i++) {
+                        const r = dir === 'V' ? row + i : row;
+                        const c = dir === 'H' ? col + i : col;
+                        g[r][c] = wordObj.term[i];
+                    }
+                    return { ...wordObj, row, col, dir };
+                };
+
+                let currentGrid = createGrid();
+                let placed = [];
+                const fRow = Math.floor(GRID_SIZE / 2);
+                const fCol = Math.floor((GRID_SIZE - words[0].term.length) / 2);
+                placed.push(place(currentGrid, words[0], fRow, fCol, 'H'));
+
+                for (let i = 1; i < words.length; i++) {
+                    const wordObj = words[i];
+                    let isPlaced = false;
+                    const targets = [...placed].sort(() => Math.random() - 0.5);
+                    for (const target of targets) {
+                        if (isPlaced) break;
+                        for (let j = 0; j < wordObj.term.length; j++) {
+                             if (isPlaced) break;
+                             const char = wordObj.term[j];
+                             for (let k = 0; k < target.term.length; k++) {
+                                 if (target.term[k] === char) {
+                                     const iRow = target.dir === 'H' ? target.row : target.row + k;
+                                     const iCol = target.dir === 'H' ? target.col + k : target.col;
+                                     const newDir = target.dir === 'H' ? 'V' : 'H';
+                                     const sRow = newDir === 'V' ? iRow - j : iRow;
+                                     const sCol = newDir === 'H' ? iCol - j : iCol;
+                                     const occupied = placed.some(p => p.row === sRow && p.col === sCol && p.dir === newDir);
+                                     if (!occupied && canPlace(currentGrid, wordObj.term, sRow, sCol, newDir)) {
+                                         placed.push(place(currentGrid, wordObj, sRow, sCol, newDir));
+                                         isPlaced = true;
+                                         break;
+                                     }
+                                 }
+                             }
+                        }
+                    }
+                }
+
+                // 3. Prepare for Display
+                const uiGrid = createGrid().map(r => r.map(c => ({ char: '', active: false, num: 0 })));
+                const across = [], down = [];
+                let clueCount = 1;
+                placed.sort((a,b) => (a.row - b.row) || (a.col - b.col));
+
+                placed.forEach(w => {
+                    let num = uiGrid[w.row][w.col].num;
+                    if (num === 0) { num = clueCount++; uiGrid[w.row][w.col].num = num; }
+                    if (w.dir === 'H') across.push({ num, text: w.clue });
+                    else down.push({ num, text: w.clue });
+                    for(let i=0; i<w.term.length; i++) {
+                        const r = w.dir === 'V' ? w.row + i : w.row;
+                        const c = w.dir === 'H' ? w.col + i : w.col;
+                        uiGrid[r][c].active = true;
+                        uiGrid[r][c].char = w.term[i];
+                    }
+                });
+
+                setGrid(uiGrid);
+                setAcrossClues(across);
+                setDownClues(down);
+
+            }, [data]);
+
+            useEffect(() => { generate(); }, [generate]);
+
+            const exportCrosswordPPT = () => {
+                if(grid.length === 0) return;
+                try {
+                    const pptx = new PptxGenJS();
+                    pptx.layout = 'LAYOUT_4x3';
+
+                    // --- GENERATE TABLES ---
+                    // PptxGenJS requires an array of arrays for table rows.
+                    // Each cell is an object defining fill, text, border.
+                    
+                    const createSlide = (isAnswerKey) => {
+                        const slide = pptx.addSlide();
+                        slide.addText(isAnswerKey ? "Crossword Answer Key" : "Crossword Puzzle", { x:0.5, y:0.2, fontSize:20, bold:true, color:'363636' });
+
+                        const tableData = [];
+                        const cellSize = 0.35; // inches (slightly smaller to fit larger grid)
+
+                        grid.forEach(row => {
+                            const rowData = [];
+                            row.forEach(cell => {
+                                if (cell.active) {
+                                    rowData.push({
+                                        text: isAnswerKey ? cell.char : (cell.num > 0 ? cell.num.toString() : ""),
+                                        options: {
+                                            fill: 'FFFFFF',
+                                            border: { pt: 1, color: '1E293B' }, // Slate-800 border
+                                            align: isAnswerKey ? 'center' : 'left',
+                                            valign: isAnswerKey ? 'middle' : 'top',
+                                            fontSize: isAnswerKey ? 12 : 8,
+                                            bold: isAnswerKey
+                                        }
+                                    });
+                                } else {
+                                    // Empty slate cell
+                                    rowData.push({
+                                        text: "",
+                                        options: {
+                                            fill: '1E293B', // Slate-800 fill
+                                            border: { pt: 0, color: '1E293B' }
+                                        }
+                                    });
+                                }
+                            });
+                            tableData.push(rowData);
+                        });
+
+                        // Add Grid Table
+                        slide.addTable(tableData, {
+                            x: 0.5, y: 1.0,
+                            colW: Array(GRID_SIZE).fill(cellSize),
+                            rowH: 0.35
+                        });
+
+                        // Add Clues (Simple text box to the right)
+                        let clueText = "ACROSS:\n";
+                        acrossClues.forEach(c => clueText += `${c.num}. ${c.text}\n`);
+                        clueText += "\nDOWN:\n";
+                        downClues.forEach(c => clueText += `${c.num}. ${c.text}\n`);
+
+                        slide.addText(clueText, {
+                            x: 0.5 + (GRID_SIZE * cellSize) + 0.5,
+                            y: 1.0,
+                            w: 2.5,
+                            h: 6.0,
+                            fontSize: 10,
+                            valign: 'top',
+                            color: '363636'
+                        });
+                    };
+
+                    createSlide(false); // Student
+                    createSlide(true);  // Answer Key
+
+                    pptx.writeFile({ fileName: 'FlexiVocab_Crossword.pptx' });
+                } catch(e) {
+                    console.error(e);
+                    alert("Error exporting Crossword PPT");
+                }
+            };
+
+            return (
+                <div className="flex flex-col h-full">
+                    {/* Header / Actions */}
+                    <div className="flex justify-between items-center mb-4 no-print bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                        <div>
+                            <h3 className="font-bold text-slate-700">Crossword Worksheet</h3>
+                            <div className="flex items-center gap-2 mt-1">
+                                <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full border border-amber-200">
+                                    <Icons.Info /> Generating using first {activeWordsCount} valid words only
+                                </span>
+                            </div>
+                        </div>
+                        <div className="space-x-2 flex">
+                            <button onClick={generate} className="text-xs font-bold text-slate-600 border border-slate-300 px-4 py-2 rounded hover:bg-slate-50 transition-colors">
+                                <Icons.Refresh /> Regenerate
+                            </button>
+                            <button onClick={exportCrosswordPPT} className="text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 px-4 py-2 rounded transition-colors shadow-sm">
+                                <Icons.Download /> Export Native PPTX
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Work Area (Static Preview) */}
+                    <div className="flex-grow flex flex-col md:flex-row gap-6">
+                        {/* Puzzle Grid Preview */}
+                        <div className="flex-1 bg-slate-800 p-8 rounded-xl flex justify-center items-start overflow-auto border border-slate-800 shadow-inner">
+                            {/* This visualizes what the PPTX will look like */}
+                            <div className="grid gap-0 border-2 border-slate-800 bg-slate-800 print:border-slate-800 print:bg-slate-800" style={{ gridTemplateColumns: `repeat(${grid.length}, 1.8rem)` }}>
+                                {grid.map((row, r) => row.map((cell, c) => (
+                                    <div key={`${r}-${c}`} className={`w-[1.8rem] h-[1.8rem] relative box-border
+                                        ${cell?.active ? 'bg-white border border-slate-800 print:border-slate-800' : 'bg-slate-800 print:bg-slate-800'}
+                                    `}>
+                                        {cell?.active && cell.num > 0 && (
+                                            <span className="absolute top-0.5 left-0.5 text-[8px] leading-none text-black font-sans">{cell.num}</span>
+                                        )}
+                                    </div>
+                                )))}
+                            </div>
+                        </div>
+
+                        {/* Clues Preview */}
+                        <div className="w-full md:w-72 flex flex-col gap-4 overflow-y-auto bg-white p-6 rounded-xl border border-slate-200 h-[600px] shadow-sm">
+                            <div>
+                                <h4 className="font-bold text-xs uppercase text-slate-500 mb-2 border-b pb-1">Across</h4>
+                                <div className="space-y-1">
+                                    {acrossClues.map((c, i) => <p key={`a-${i}`} className="text-xs text-slate-800 leading-tight"><strong>{c.num}.</strong> {c.text}</p>)}
+                                </div>
+                            </div>
+                            <div>
+                                <h4 className="font-bold text-xs uppercase text-slate-500 mb-2 border-b pb-1">Down</h4>
+                                <div className="space-y-1">
+                                    {downClues.map((c, i) => <p key={`d-${i}`} className="text-xs text-slate-800 leading-tight"><strong>{c.num}.</strong> {c.text}</p>)}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // 5. TOOL: WORD SEARCH
+        const WordSearchTool = ({ data }) => {
+            const [grid, setGrid] = useState([]);
+            const [size, setSize] = useState(14);
+            const [wordsToFind, setWordsToFind] = useState([]); // Stores objects {term, def}
+            const [showSolution, setShowSolution] = useState(false);
+            const [showTargetWords, setShowTargetWords] = useState(false); // Toggle to show Target words instead of English definitions
+            const [solutionCoords, setSolutionCoords] = useState(new Set()); // Stores "r,c" strings
+
+            const generate = useCallback(() => {
+                if (!data.length) return;
+                
+                // Words are Target Language
+                const cleanWords = data.map(d => ({...d, len: d.cleanTerm.length})).filter(w => w.len <= size && w.len > 1);
+                cleanWords.sort((a,b) => b.len - a.len);
+
+                const newGrid = Array(size).fill(null).map(() => Array(size).fill(''));
+                const solutionGrid = Array(size).fill(null).map(() => Array(size).fill(false));
+                const placed = [];
+                const directions = [[0,1], [1,0], [1,1], [-1,1], [0,-1], [-1,0], [-1,-1], [1,-1]]; 
+                const placedCoords = new Set();
+
+                for (let wordObj of cleanWords) {
+                    let word = wordObj.cleanTerm;
+                    let isPlaced = false;
+                    let attempts = 0;
+                    while (!isPlaced && attempts < 100) {
+                        const dir = directions[Math.floor(Math.random() * directions.length)];
+                        const r = Math.floor(Math.random() * size);
+                        const c = Math.floor(Math.random() * size);
+                        
+                        let canFit = true;
+                        for(let i=0; i<word.length; i++) {
+                            const nr = r + (i*dir[0]);
+                            const nc = c + (i*dir[1]);
+                            if (nr < 0 || nr >= size || nc < 0 || nc >= size || (newGrid[nr][nc] !== '' && newGrid[nr][nc] !== word[i])) {
+                                canFit = false; break;
+                            }
+                        }
+
+                        if (canFit) {
+                            for(let i=0; i<word.length; i++) {
+                                const nr = r + (i*dir[0]);
+                                const nc = c + (i*dir[1]);
+                                newGrid[nr][nc] = word[i];
+                                solutionGrid[nr][nc] = true;
+                                placedCoords.add(`${nr},${nc}`);
+                            }
+                            placed.push(wordObj);
+                            isPlaced = true;
+                        }
+                        attempts++;
+                    }
+                }
+
+                const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+                for(let r=0; r<size; r++) {
+                    for(let c=0; c<size; c++) {
+                        if(newGrid[r][c] === '') newGrid[r][c] = letters[Math.floor(Math.random() * letters.length)];
+                    }
+                }
+
+                setGrid({ chars: newGrid, solution: solutionGrid });
+                setWordsToFind(placed);
+                setSolutionCoords(placedCoords);
+
+            }, [data, size]);
+
+            useEffect(() => { generate(); }, [generate]);
+
+            const exportWordSearchPPT = () => {
+                if(!grid.chars) return;
+                try {
+                    const pptx = new PptxGenJS();
+                    pptx.layout = 'LAYOUT_4x3';
+
+                    const createSlide = (isAnswerKey) => {
+                        const slide = pptx.addSlide();
+                        
+                        slide.addText(isAnswerKey ? "Word Search Answer Key" : "Word Search Puzzle", { 
+                            x:0.5, y:0.4, fontSize:20, bold:true, color:'363636', fontFace:"Aptos" 
+                        });
+
+                        // --- 1. Grid Table (5x5 inches) ---
+                        const tableData = [];
+                        const gridSizeInches = 5.0; 
+                        
+                        for(let r=0; r<size; r++) {
+                            const rowData = [];
+                            for(let c=0; c<size; c++) {
+                                const char = grid.chars[r][c];
+                                const isSolution = solutionCoords.has(`${r},${c}`);
+                                
+                                const opts = {
+                                    align: 'center', valign: 'middle', fontSize: 11,
+                                    border: { pt: 0.5, color: '000000' },
+                                    fontFace: "Courier New"
+                                };
+
+                                if (isAnswerKey && isSolution) {
+                                    opts.fill = 'FFF2CC'; 
+                                    opts.bold = true;
+                                }
+
+                                rowData.push({ text: char, options: opts });
+                            }
+                            tableData.push(rowData);
+                        }
+
+                        slide.addTable(tableData, {
+                            x: 0.5, y: 1.2, 
+                            w: gridSizeInches, h: gridSizeInches,
+                            colW: Array(size).fill(gridSizeInches / size),
+                            rowH: gridSizeInches / size
+                        });
+
+                        // --- 2. Word List (Target Language) ---
+                        slide.addText("FIND THESE WORDS:", {
+                            x: 6.0, y: 1.2, w: 3.5, h: 0.5,
+                            fontSize: 14, bold: true, color: 'DC2626', fontFace:"Aptos"
+                        });
+
+                        let listText = "";
+                        wordsToFind.forEach(w => {
+                            // CHANGED: Always use w.term (Target Language) for display
+                            const displayText = w.term; 
+                            
+                            // Keep using w.def (English) for emoji lookup so it finds the match
+                            const emoji = getEmoji(w.def || w.term); 
+                            
+                            listText += `• ${displayText} ${emoji}\n`; 
+                        });
+
+                        slide.addText(listText, {
+                            x: 6.0, y: 1.7, w: 3.5, h: 5.0,
+                            fontSize: 11, color: '363636', valign: 'top', fontFace:"Aptos",
+                            lineSpacing: 18 
+                        });
+                    };
+
+                    createSlide(false); // Student
+                    createSlide(true);  // Teacher
+
+                    pptx.writeFile({ fileName: 'FlexiVocab_WordSearch.pptx' });
+
+                } catch(e) {
+                    console.error(e);
+                    alert("Error exporting PPT");
+                }
+            };
+
+            return (
+                <div className="flex flex-col h-full">
+                    <div className="flex justify-between items-center mb-4 no-print bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                        <div className="flex items-center gap-4">
+                            <h3 className="font-bold text-slate-700">Word Search</h3>
+                            <select value={size} onChange={(e) => setSize(Number(e.target.value))} className="text-xs p-1 border rounded">
+                                <option value="12">12x12</option>
+                                <option value="14">14x14</option>
+                                <option value="16">16x16</option>
+                                <option value="18">18x18</option>
+                            </select>
+                        </div>
+                        <div className="flex gap-2">
+                             <button onClick={() => setShowSolution(!showSolution)} className="text-xs font-bold text-indigo-600 border border-indigo-200 px-3 py-1 rounded hover:bg-indigo-50">
+                                {showSolution ? 'Hide Solution' : 'Show Solution'}
+                            </button>
+                            <button onClick={generate} className="text-xs font-bold text-slate-600 border px-3 py-1 rounded hover:bg-slate-50">
+                                <Icons.Refresh /> New
+                            </button>
+                            <button onClick={() => window.print()} className="text-xs font-bold text-slate-700 bg-slate-100 border px-3 py-1 rounded hover:bg-slate-200">
+                                <Icons.Print /> Print
+                            </button>
+                            <button onClick={exportWordSearchPPT} className="text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1 rounded shadow-sm">
+                                <Icons.Download /> Export PPT
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="flex-grow flex flex-col md:flex-row gap-6 print:block">
+                        {/* Grid */}
+                        <div className="flex-1 bg-white border border-slate-200 p-2 rounded-lg flex items-center justify-center print:border-2 print:border-black print:mb-6 shadow-sm">
+                            {grid.chars && (
+                                <div className="grid gap-0 border-t border-l border-slate-300 print:border-black" style={{ gridTemplateColumns: `repeat(${size}, 1fr)` }}>
+                                    {grid.chars.map((row, r) => row.map((char, c) => (
+                                        <div key={`${r}-${c}`} 
+                                            className={`w-8 h-8 flex items-center justify-center text-sm font-bold border-b border-r border-slate-300 print:border-black print:w-8 print:h-8 print:text-base print:text-black
+                                            ${showSolution && grid.solution[r][c] ? 'bg-yellow-200 text-slate-900 print:bg-slate-200' : 'bg-white text-slate-700'}
+                                            `}>
+                                            {char}
+                                        </div>
+                                    )))}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Word List */}
+                        <div className="w-full md:w-56 bg-slate-50 p-4 rounded-lg overflow-y-auto print:bg-white print:w-full shadow-inner border border-slate-100">
+                            <div className="flex justify-between items-center mb-3">
+                                <h4 className="text-xs font-bold text-slate-500 uppercase print:text-black">Find These:</h4>
+                                <button onClick={() => setShowTargetWords(!showTargetWords)} className="text-[10px] text-indigo-600 underline no-print">
+                                    {showTargetWords ? "Show Definitions" : "Show Words"}
+                                </button>
+                            </div>
+                            
+                            <div className="flex flex-wrap gap-2 print:block print:columns-2">
+                                {wordsToFind.map(w => (
+                                    <div key={w.id} className="mb-2 print:mb-1 print:break-inside-avoid">
+                                        <span className="bg-white border border-slate-200 px-2 py-1 rounded text-xs font-medium text-slate-600 print:border-none print:text-sm print:text-black block">
+                                            {showTargetWords ? w.term : w.def}
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- MAIN APP SHELL ---
+
+        const FlexiVocabApp = () => {
+            const [view, setView] = useState('LANDING'); 
+            const [inputText, setInputText] = useState(`Gato == Cat\nPerro == Dog\nCasa == House\nCoche == Car\nLibro == Book\nEscuela == School\nManzana == Apple\nAgua == Water\nLeche == Milk\nPan == Bread\nAmigo == Friend\nFamilia == Family\nCiudad == City\nPlaya == Beach\nSol == Sun\nRojo == Red\nAzul == Blue\nVerde == Green\nLuna == Moon\nEstrella == Star`);
+            const [settings, setSettings] = useState({ gridSize: 'AUTO', enMode: 'FULL', esMode: 'FULL', title: '' });
+
+            const data = useMemo(() => parseInput(inputText), [inputText]);
+
+            const goHome = () => setView('DASH');
+
+            // View Router
+            const renderContent = () => {
+                switch (view) {
+                    case 'LANDING': return <LandingScreen onStart={() => setView('DASH')} />;
+                    case 'DASH': return <Dashboard onSelect={setView} globalDataCount={data.length} />;
+                    case 'GRID': return <VocabGridTool data={data} settings={settings} setSettings={setSettings} />;
+                    case 'CROSSWORD': return <CrosswordTool data={data} />;
+                    case 'SEARCH': return <WordSearchTool data={data} />;
+                    default: return <LandingScreen onStart={() => setView('DASH')} />;
+                }
+            };
+
+            return (
+                <div className="flex flex-col min-h-screen">
+                    {/* Header */}
+                    {view !== 'LANDING' && (
+                        <header className="bg-indigo-600 text-white shadow-md sticky top-0 z-50 no-print">
+                            <div className="max-w-7xl mx-auto px-4 py-3 flex justify-between items-center">
+                                <div className="flex items-center gap-4">
+                                    {view !== 'DASH' && (
+                                        <button onClick={goHome} className="p-1 hover:bg-indigo-500 rounded text-indigo-100">
+                                            <Icons.Back />
+                                        </button>
+                                    )}
+                                    <h1 className="font-bold text-lg tracking-tight flex items-center gap-2">
+                                        <span className="bg-white text-indigo-600 w-6 h-6 rounded flex items-center justify-center text-sm font-black">F</span>
+                                        FlexiVocab
+                                    </h1>
+                                </div>
+                                <div className="text-xs bg-indigo-700 px-3 py-1 rounded-full font-medium text-indigo-100">
+                                    {view === 'DASH' ? 'Dashboard' : view}
+                                </div>
+                            </div>
+                        </header>
+                    )}
+
+                    {/* Main Layout */}
+                    <main className={`flex-grow ${view === 'LANDING' ? '' : 'bg-slate-100 p-4 md:p-8 print:bg-white print:p-0'}`}>
+                        {view === 'LANDING' ? renderContent() : (
+                            <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 h-[calc(100vh-100px)] print:block print:h-auto">
+                                {/* Left: Shared Input (Visible on all tool screens) */}
+                                {view !== 'DASH' && (
+                                    <div id="shared-input-panel" className="lg:col-span-3 flex flex-col h-full bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden no-print">
+                                        <div className="p-4 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
+                                            <h3 className="font-bold text-slate-700 text-sm">Input Data</h3>
+                                            <span className="text-xs bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full">{data.length} items</span>
+                                        </div>
+                                        <textarea
+                                            value={inputText}
+                                            onChange={(e) => setInputText(e.target.value)}
+                                            className="flex-grow p-4 text-sm font-mono resize-none focus:outline-none focus:bg-slate-50 transition-colors"
+                                            placeholder="Term == Definition"
+                                        />
+                                        <div className="p-2 bg-slate-50 text-[10px] text-slate-400 text-center border-t border-slate-200">
+                                            Format: Target Language == English (one per line)
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Right: The Active Tool */}
+                                <div id="tool-panel" className={view === 'DASH' ? 'lg:col-span-12' : 'lg:col-span-9 print:w-full'}>
+                                    {renderContent()}
+                                </div>
+                            </div>
+                        )}
+                    </main>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<FlexiVocabApp />);
+    </script>
+</body>
+</html>
